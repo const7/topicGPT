@@ -455,7 +455,9 @@ class TopicTree:
 
     def from_seed_file(self, seed_file):
         """
-        Construct a TopicTree from a seed file (no description/count)
+        Construct a TopicTree from seed labels and optional descriptions.
+
+        Each seed starts with zero observations.
 
         Parameters:
         - seed_file: Path to the seed file
@@ -477,7 +479,7 @@ class TopicTree:
                 continue
             try:
                 match = regex.match(pattern, topic.strip())
-                lvl, label = (
+                lvl, topic = (
                     int(match.group(1)),
                     match.group(2).strip(),
                 )
@@ -486,7 +488,10 @@ class TopicTree:
                 traceback.print_exc()
                 continue
 
-            tree._add_node(lvl, label, 1, "", tree.level_nodes.get(lvl - 1))
+            label, _, desc = topic.partition(":")
+            tree._add_node(
+                lvl, label.strip(), 0, desc.strip(), tree.level_nodes.get(lvl - 1)
+            )
 
         return tree
 

@@ -98,6 +98,18 @@ Check out `demo.ipynb` for a complete pipeline and more detailed instructions. W
 7. We also offer metric calculation functions in `topicgpt_python.metrics` to evaluate the alignment between the generated topics and the ground-truth labels (Adjusted Rand Index, Harmonic Purity, and Normalized Mutual Information).
 
 
+### Seed topics and definitions (fork)
+
+Level-one discovery accepts seed lines in either `[1] Label` or
+`[1] Label: Definition` format. A seed is a candidate, not an observed
+document: its count starts at zero and unobserved seeds are excluded from
+the generated hierarchy. Name-only seeds acquire a definition when first
+observed.
+
+Pass `include_topic_definitions=True` (CLI `--include_topic_definitions`)
+to include the available definitions of seeds and newly discovered topics
+in the generation prompts. By default the prompts still use topic labels.
+
 ### Configurable embeddings and topic thresholds (fork)
 
 Install from this fork rather than the upstream PyPI release to use

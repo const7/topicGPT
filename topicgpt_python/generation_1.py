@@ -25,15 +25,17 @@ def prompt_formatting(
     max_top_len=500,  # Maximum length of topics
     *,
     embedding_model=DEFAULT_EMBEDDING_MODEL,
+    include_topic_definitions=False,
 ):
     """
     Format prompt to include document and seed topics.
     Handle cases where prompt is too long.
     """
-    # Format existing topic names
+    # Format existing topics
     topic_str = "\n".join(
-        [topic.split(":")[0].strip() for topic in topics_list]
-    )  # Get rid of description in the actual prompt
+        topics_list if include_topic_definitions
+        else [topic.split(":", 1)[0].strip() for topic in topics_list]
+    )
 
     # Calculate length of document, seed topics, and prompt
     doc_len = api_client.estimate_token_count(doc)
@@ -91,6 +93,7 @@ def generate_topics(
     early_stop=100,  # Modify this parameter to control early stopping
     *,
     embedding_model=DEFAULT_EMBEDDING_MODEL,
+    include_topic_definitions=False,
 ):
     """
     Generate topics from documents using LLMs.
@@ -109,6 +112,7 @@ def generate_topics(
             context_len,
             verbose,
             embedding_model=embedding_model,
+            include_topic_definitions=include_topic_definitions,
         )
 
         try:
@@ -134,12 +138,19 @@ def generate_topics(
                     dups
                 ):  # Implement early stopping if no new topics are generated for a while
                     dups[0].count += 1
+                    if not dups[0].desc:
+                        dups[0].desc = desc
+                        topics_list = topics_root.to_topic_list(
+                            desc=include_topic_definitions, count=False
+                        )
                     running_dups += 1
                     if running_dups > early_stop:
                         return responses, topics_list, topics_root
                 else:
                     topics_root._add_node(lvl, name, 1, desc, topics_root.root)
-                    topics_list = topics_root.to_topic_list(desc=False, count=False)
+                    topics_list = topics_root.to_topic_list(
+                        desc=include_topic_definitions, count=False
+                    )
                     running_dups = 0
 
             if verbose:
@@ -172,6 +183,7 @@ def generate_topic_lvl1(
     *,
     embedding_model=DEFAULT_EMBEDDING_MODEL,
     request_kwargs=None,
+    include_topic_definitions=False,
 ):
     """Generate high-level topics from a collection of documents.
 
@@ -182,7 +194,8 @@ def generate_topic_lvl1(
     data, prompt_file : str or PathLike
         Input JSONL and generation prompt paths.
     seed_file : str, PathLike or None
-        Seed topic file, or None for open discovery.
+        Seed topic file with labels and optional definitions, or None for
+        open discovery. Unobserved seeds are not saved as generated topics.
     out_file, topic_file : str or PathLike
         Output JSONL and topic hierarchy paths.
     verbose : bool
@@ -199,6 +212,9 @@ def generate_topic_lvl1(
     request_kwargs : dict or None, optional
         Extra Chat Completions options for OpenAI-compatible backends,
         such as reasoning_effort or provider-specific extra_body.
+    include_topic_definitions : bool, optional
+        Include available seed and discovered topic definitions in the
+        generation prompt rather than only topic labels.
 
     Returns
     -------
@@ -250,9 +266,13 @@ def generate_topic_lvl1(
         verbose,
         early_stop=early_stop,
         embedding_model=embedding_model,
+        include_topic_definitions=include_topic_definitions,
     )
 
     # Save generated topics
+    for node in topics_root.root.children:
+        if node.count == 0:
+            node.parent = None
     topics_root.to_file(topic_file)
 
     try:
@@ -337,6 +357,10 @@ if __name__ == "__main__":
         "--request_kwargs", type=json.loads, default=None,
         help="Additional OpenAI-compatible chat request parameters as JSON",
     )
+    parser.add_argument(
+        "--include_topic_definitions", action="store_true",
+        help="Include seed and discovered topic definitions in generation prompts",
+    )
     args = parser.parse_args()
     generate_topic_lvl1(
         args.api,
@@ -354,4 +378,5 @@ if __name__ == "__main__":
         args.context_len,
         embedding_model=args.embedding_model,
         request_kwargs=args.request_kwargs,
+        include_topic_definitions=args.include_topic_definitions,
     )
