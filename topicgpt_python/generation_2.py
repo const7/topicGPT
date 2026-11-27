@@ -60,10 +60,10 @@ def parse_document_topics(df, topics_list):
     for line in responses:
         line_topics = []
         for topic in line.split("\n"):
-            match = regex.match(pattern, topic)
+            match = regex.match(pattern, topic.strip())
             if match:
                 topic_num, topic_name = match.groups()[:2]
-                formatted_topic = f"[{topic_num}] {topic_name}"
+                formatted_topic = f"[{topic_num}] {topic_name.strip()}"
                 if formatted_topic in topics_list:
                     line_topics.append(formatted_topic)
         all_topics.append(line_topics if line_topics else ["None"])
@@ -202,7 +202,7 @@ def generate_topics(
     """
     res, docs = [], []
     main_pattern = regex.compile(
-        r"^\[(\d+)\] ([\w\s\-'\&,]+)(\(Document(?:s)?: ((?:(?:\d+)(?:(?:, )?)|-)+)\)([:\-\w\s,.\n'\&]*?))?$"
+        r"^\[(\d+)\] ([\w\s\-'\&,]+)(\(Document(?:s)?: ((?:(?:\d+)(?:(?:, )?)|-)+)\)(:.*))?$"
     )
 
     parents_processed = 0
@@ -230,7 +230,9 @@ def generate_topics(
 
         for doc in doc_prompt:
             try:
-                prompt = gen_prompt.format(Topic=current_topic, Document=doc)
+                prompt = gen_prompt.format(
+                    Topic=current_topic, TopicDefinition=parent_topic.desc, Document=doc
+                )
                 result = api_client.iterative_prompt(
                     prompt,
                     max_tokens,
@@ -281,6 +283,7 @@ def generate_topic_lvl2(
         Backend and language model identifiers.
     seed_file, data, prompt_file : str or PathLike
         Existing topic hierarchy, discovery JSONL, and generation prompt.
+        Prompts may use {TopicDefinition} for the parent topic's definition.
     out_file, topic_file : str or PathLike
         Output JSONL and updated hierarchy paths.
     verbose : bool

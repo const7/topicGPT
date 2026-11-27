@@ -109,7 +109,7 @@ def merge_topics(
     responses, orig_new = [], mapping
 
     pattern_topic = regex.compile(
-        r"^\[(\d+)\]([\w\s',_+#\-]+)[^:]*:([\w\s,\.\-\/;']+) \(([^)]+)\)$"
+        r"^\[(\d+)\]([\w\s',_+#\-]+)[^:]*:(.+?) \(([^)]+)\)$"
     )
     pattern_original = regex.compile(r"\[(\d+)\]([\w\s',_+#\-]+),?")
 
@@ -123,6 +123,8 @@ def merge_topics(
                 refiner_prompt, max_tokens, temperature, top_p
             )
             responses.append(response)
+            if verbose:
+                print(f"Refinement response:\n{response}")
             merges = response.split("\n")
 
             for merge in merges:
@@ -235,7 +237,7 @@ def update_generation_file(
 
 def replace_topic_key(text, mapping, verbose=False):
     """
-    Replace all occurrences of topic keys in the text based on the provided mapping.
+    Apply the merge mapping to the topic label, leaving its description intact.
 
     Parameters:
     - text (str): The input text where replacements are to be made.
@@ -245,12 +247,16 @@ def replace_topic_key(text, mapping, verbose=False):
     Returns:
     - str: The text with topics replaced according to the mapping.
     """
+    match = regex.match(r"^(\[\d+\]\s+)([^:]+)(:.*)$", text.strip())
+    if not match:
+        return text
+    label = match.group(2).strip()
     for key, value in mapping.items():
-        if key != value and key in text:
-            text = text.replace(key, value)
+        if key == label and key != value:
+            label = value
             if verbose:
-                print(f"Replaced '{key}' with '{value}' in text.")
-    return text
+                print(f"Replaced topic '{key}' with '{value}'.")
+    return f"{match.group(1)}{label}{match.group(3)}"
 
 
 def refine_topics(
