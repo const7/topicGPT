@@ -69,18 +69,21 @@ def parse_document_topics(df, topics_list):
     return all_topics
 
 
-def filter_topics_by_count(all_nodes, df):
+def filter_topics_by_count(all_nodes, df, min_topic_frequency=0.01):
     """
     Filter topics based on document count threshold.
 
     Parameters:
     - all_nodes: List of all nodes in the topic tree
     - df: DataFrame containing the document responses
+    - min_topic_frequency: Minimum fraction of retained documents (exclusive)
 
     Returns: List of nodes that meet the threshold
     """
     return [
-        node for node in all_nodes if node.count > len(df) * 0.01 and not node.children
+        node
+        for node in all_nodes
+        if node.count > len(df) * min_topic_frequency and not node.children
     ]
 
 
@@ -175,6 +178,8 @@ def generate_topics(
     top_p,
     verbose,
     max_topic_num=None,
+    *,
+    min_topic_frequency=0.01,
 ):
     """
     Generate subtopics for each top-level topic.
@@ -190,6 +195,7 @@ def generate_topics(
     - top_p: Top-p sampling threshold
     - verbose: Enable verbose output
     - max_topic_num: Cap on number of parent topics expanded (None = no cap)
+    - min_topic_frequency: Minimum parent-topic fraction of documents (exclusive)
 
     Returns: List of generated subtopics and documents
     """
@@ -199,7 +205,9 @@ def generate_topics(
     )
 
     parents_processed = 0
-    for parent_topic in tqdm(filter_topics_by_count(topics_root.root.descendants, df)):
+    for parent_topic in tqdm(
+        filter_topics_by_count(topics_root.root.descendants, df, min_topic_frequency)
+    ):
         if max_topic_num is not None and parents_processed >= max_topic_num:
             if verbose:
                 print(f"Reached max_topic_num={max_topic_num}; stopping lvl2.")
@@ -260,24 +268,35 @@ def generate_topic_lvl2(
     top_p=1.0,
     context_len=None,
     max_topic_num=None,
+    *,
+    min_topic_frequency=0.01,
 ):
-    """
-    Generate subtopics for each top-level topic.
+    """Generate subtopics for each eligible parent topic.
 
-    Parameters:
-    - api: API to use ('openai', 'vertex', 'vllm', 'azure', 'gemini')
-    - model: Model to run topic generation with
-    - seed_file: Seed file
-    - data: Input data file
-    - prompt_file: Prompt file
-    - out_file: Output result file
-    - topic_file: Output topics file
-    - verbose: Enable verbose output
-    - max_tokens (int): Maximum number of tokens to generate (default: 1000)
-    - temperature (float): Sampling temperature (default: 0.0)
-    - top_p (float): Top-p sampling threshold (default: 1.0)
+    Parameters
+    ----------
+    api, model : str
+        Backend and language model identifiers.
+    seed_file, data, prompt_file : str or PathLike
+        Existing topic hierarchy, discovery JSONL, and generation prompt.
+    out_file, topic_file : str or PathLike
+        Output JSONL and updated hierarchy paths.
+    verbose : bool
+        Print per-parent progress and responses.
+    max_tokens, temperature, top_p : int, float, float
+        Language model sampling settings.
+    context_len : int or None, optional
+        Input token budget; inferred when omitted.
+    max_topic_num : int or None, optional
+        Maximum number of parent topics to expand.
+    min_topic_frequency : float, optional
+        A leaf is eligible when its generation count exceeds this fraction
+        of the retained discovery documents (default 0.01).
 
-    Returns: Root node of the topic tree
+    Returns
+    -------
+    TopicTree
+        Updated topic hierarchy.
     """
     api_client = APIClient(api=api, model=model)
     if context_len is None:
@@ -324,6 +343,7 @@ def generate_topic_lvl2(
         top_p,
         verbose,
         max_topic_num=max_topic_num,
+        min_topic_frequency=min_topic_frequency,
     )
 
     # Write results
@@ -383,6 +403,7 @@ if __name__ == "__main__":
         "--max_topic_num", type=int, default=None,
         help="Cap on number of parent topics expanded into subtopics (None = no cap)",
     )
+    parser.add_argument("--min_topic_frequency", type=float, default=0.01)
     args = parser.parse_args()
 
     generate_topic_lvl2(
@@ -399,4 +420,5 @@ if __name__ == "__main__":
         args.top_p,
         args.context_len,
         args.max_topic_num,
+        min_topic_frequency=args.min_topic_frequency,
     )

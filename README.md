@@ -98,6 +98,49 @@ Check out `demo.ipynb` for a complete pipeline and more detailed instructions. W
 7. We also offer metric calculation functions in `topicgpt_python.metrics` to evaluate the alignment between the generated topics and the ground-truth labels (Adjusted Rand Index, Harmonic Purity, and Normalized Mutual Information).
 
 
+### Configurable embeddings and topic thresholds (fork)
+
+The original default encoder, `all-MiniLM-L6-v2`, remains unchanged. Pass
+`embedding_model` to `generate_topic_lvl1`, `refine_topics`, `assign_topics`,
+or `correct_topics` to use another Sentence Transformers model, a local model
+path, or an already initialized encoder. The model is loaded only when topic
+similarity is needed.
+
+For example, use a local multilingual encoder during refinement:
+
+```python
+from topicgpt_python import refine_topics
+
+refine_topics(
+    api="openai",
+    model="your-model-id",
+    prompt_file="prompt/refinement.txt",
+    generation_file="data/output/sample/generation_1.jsonl",
+    topic_file="data/output/sample/generation_1.md",
+    out_file="data/output/refinement.md",
+    updated_file="data/output/refinement.jsonl",
+    mapping_file="data/output/refinement_mapping.json",
+    verbose=False,
+    remove=False,
+    embedding_model="/path/to/bge-m3",
+    similarity_threshold=0.65,
+    num_pairs=2,
+)
+```
+
+- `similarity_threshold` (default 0.5): pairs must exceed this cosine
+  similarity to be sent for merge consideration. Re-evaluate it after changing
+  embedding models; the scores need not have the same distribution.
+- `num_pairs` (default 2): maximum candidate pairs per refinement request.
+- `min_topic_frequency` (default 0.01): when `remove=True`, refinement
+  removes topics with counts below this fraction of total topic counts.
+  Level-two generation also accepts `min_topic_frequency` (default 0.01),
+  using the original parent-topic count relative to the retained documents.
+
+These settings may also be passed using the command modules' corresponding
+`--embedding_model`, `--similarity_threshold`, `--num_pairs`, and
+`--min_topic_frequency` flags.
+
 ## 📜 Citation
 ```
 @misc{pham2023topicgpt,

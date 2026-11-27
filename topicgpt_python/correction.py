@@ -2,7 +2,8 @@ import pandas as pd
 import argparse
 import traceback
 from tqdm import tqdm
-from sentence_transformers import SentenceTransformer, util
+from sentence_transformers import util
+from topicgpt_python.embeddings import DEFAULT_EMBEDDING_MODEL, get_embedding_model
 import regex as re
 import os
 from topicgpt_python.utils import *
@@ -10,7 +11,6 @@ from topicgpt_python.utils import *
 
 # Disable parallel tokenizers to avoid warnings
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
-sbert = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def topic_parser(root_topics, df, verbose=False):
@@ -65,6 +65,8 @@ def correct(
     top_p=1.0,
     max_tokens=1000,
     verbose=False,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
     """Return documents with assigned topics based on relevance."""
     all_topics = "\n".join(topics_root.to_topic_list(desc=True, count=False))
@@ -76,11 +78,12 @@ def correct(
             api_client.estimate_token_count(doc + correction_prompt + current_topics)
             > context_len
         ):
+            encoder = get_embedding_model(embedding_model)
             topic_embeddings = {
-                topic: sbert.encode(topic, convert_to_tensor=True)
+                topic: encoder.encode(topic, convert_to_tensor=True)
                 for topic in current_topics.split("\n")
             }
-            doc_embedding = sbert.encode(doc, convert_to_tensor=True)
+            doc_embedding = encoder.encode(doc, convert_to_tensor=True)
             top_topics = sorted(
                 topic_embeddings,
                 key=lambda t: util.cos_sim(topic_embeddings[t], doc_embedding).cpu(),
@@ -131,6 +134,8 @@ def correct_batch(
     top_p,
     max_tokens,
     verbose=False,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
     """Return documents with assigned topics based on relevance."""
     all_topics = "\n".join(topics_root.to_topic_list(desc=True, count=False))
@@ -143,11 +148,12 @@ def correct_batch(
             api_client.estimate_token_count(doc + correction_prompt + current_topics)
             > context_len
         ):
+            encoder = get_embedding_model(embedding_model)
             topic_embeddings = {
-                topic: sbert.encode(topic, convert_to_tensor=True)
+                topic: encoder.encode(topic, convert_to_tensor=True)
                 for topic in current_topics.split("\n")
             }
-            doc_embedding = sbert.encode(doc, convert_to_tensor=True)
+            doc_embedding = encoder.encode(doc, convert_to_tensor=True)
             top_topics = sorted(
                 topic_embeddings,
                 key=lambda t: util.cos_sim(topic_embeddings[t], doc_embedding).cpu(),
@@ -195,21 +201,28 @@ def correct_topics(
     temperature=0.6,
     top_p=0.9,
     context_len=None,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
-    """
-    Main function to parse, correct, and save topic assignments.
+    """Correct assignments that contain invalid or hallucinated topics.
 
-    Parameters:
-    - api: API type (e.g., 'openai', 'vertex', 'vllm', 'gemini', 'azure')
-    - model: Model name (e.g., 'gpt-4')
-    - data_path: Path to data file
-    - prompt_path: Path to prompt file
-    - topic_path: Path to topic file
-    - output_path: Path to save corrected output
-    - verbose: Print verbose output
-    - max_tokens (int): Maximum number of tokens to generate (default: 1000)
-    - temperature (float): Sampling temperature (default: 0.6)
-    - top_p (float): Top-p sampling threshold (default: 0.9)
+    Parameters
+    ----------
+    api, model : str
+        Backend and language model identifiers.
+    data_path, prompt_path, topic_path : str or PathLike
+        Assignment JSONL, correction prompt, and existing topic hierarchy.
+    output_path : str or PathLike
+        Corrected assignment JSONL path.
+    verbose : bool, optional
+        Print correction progress and responses.
+    max_tokens, temperature, top_p : int, float, float
+        Language model sampling settings.
+    context_len : int or None, optional
+        Input token budget; inferred when omitted.
+    embedding_model : str, PathLike or SentenceTransformer, optional
+        Encoder for ranking topics when pruning is necessary. Defaults to
+        all-MiniLM-L6-v2.
     """
     api_client = APIClient(api=api, model=model)
     if context_len is None:
@@ -251,6 +264,7 @@ def correct_topics(
                 top_p=top_p,
                 max_tokens=max_tokens,
                 verbose=verbose,
+                embedding_model=embedding_model,
             )
         else:
             df = correct(
@@ -262,6 +276,7 @@ def correct_topics(
                 reprompt_idx,
                 verbose=verbose,
                 max_tokens=max_tokens,
+                embedding_model=embedding_model,
             )
         df.to_json(output_path, lines=True, orient="records")
         error, hallucinated = topic_parser(topics_root, df, verbose)
@@ -325,6 +340,10 @@ if __name__ == "__main__":
         "--context_len", type=int, default=None,
         help="Model context length in tokens (auto-detected if omitted)",
     )
+    parser.add_argument(
+        "--embedding_model", default=DEFAULT_EMBEDDING_MODEL,
+        help="Embedding model name or local path used for topic pruning",
+    )
     args = parser.parse_args()
 
     correct_topics(
@@ -339,4 +358,5 @@ if __name__ == "__main__":
         args.temperature,
         args.top_p,
         args.context_len,
+        embedding_model=args.embedding_model,
     )

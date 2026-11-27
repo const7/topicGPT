@@ -6,12 +6,12 @@ import numpy as np
 from tqdm import trange
 import traceback
 import random
-from sentence_transformers import SentenceTransformer, util
+from sentence_transformers import util
+from topicgpt_python.embeddings import DEFAULT_EMBEDDING_MODEL, get_embedding_model
 import argparse
 import os
 
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
-sbert = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def assignment(
@@ -24,6 +24,8 @@ def assignment(
     top_p,
     max_tokens,
     verbose,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
     """
     Return documents with topics assigned to them
@@ -47,14 +49,14 @@ def assignment(
 
     for i in trange(len(docs)):
         doc = docs[i]
-        cos_sim = {}
-        doc_emb = sbert.encode(doc, convert_to_tensor=True)
-
         # Include only most relevant topics such that the total length
         # of tree_str is less than max_top_len
         if api_client.estimate_token_count(tree_str) > context_len:
+            encoder = get_embedding_model(embedding_model)
+            doc_emb = encoder.encode(doc, convert_to_tensor=True)
+            cos_sim = {}
             for top in tree_str.split("\n"):
-                top_emb = sbert.encode(top, convert_to_tensor=True)
+                top_emb = encoder.encode(top, convert_to_tensor=True)
                 cos_sim[top] = util.cos_sim(top_emb, doc_emb)
             top_top = sorted(cos_sim, key=cos_sim.get, reverse=True)
 
@@ -114,6 +116,8 @@ def assignment_batch(
     top_p,
     max_tokens,
     verbose,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
     """
     Return documents with topics assigned to them
@@ -138,14 +142,14 @@ def assignment_batch(
 
     for i in trange(len(docs)):
         doc = docs[i]
-        cos_sim = {}
-        doc_emb = sbert.encode(doc, convert_to_tensor=True)
-
         # Include only most relevant topics such that the total length
         # of tree_str is less than max_top_len
         if api_client.estimate_token_count(tree_str) > context_len:
+            encoder = get_embedding_model(embedding_model)
+            doc_emb = encoder.encode(doc, convert_to_tensor=True)
+            cos_sim = {}
             for top in tree_str.split("\n"):
-                top_emb = sbert.encode(top, convert_to_tensor=True)
+                top_emb = encoder.encode(top, convert_to_tensor=True)
                 cos_sim[top] = util.cos_sim(top_emb, doc_emb)
             top_top = sorted(cos_sim, key=cos_sim.get, reverse=True)
 
@@ -195,21 +199,28 @@ def assign_topics(
     temperature=0.0,
     top_p=1.0,
     context_len=None,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
-    """
-    Assign topics to a list of documents
+    """Assign topics to documents and write the resulting JSONL.
 
-    Parameters:
-    - api (str): API to use ('openai', 'vertex', 'vllm', 'azure', 'gemini')
-    - model (str): Model to use
-    - data (str): Data file
-    - prompt_file (str): Prompt file
-    - out_file (str): Output file
-    - topic_file (str): File to write topics to
-    - verbose (bool): Whether to print out results
-    - max_tokens (int): Maximum number of tokens to generate (default: 1000)
-    - temperature (float): Sampling temperature (default: 0.0)
-    - top_p (float): Top-p sampling threshold (default: 1.0)
+    Parameters
+    ----------
+    api, model : str
+        Backend and language model identifiers.
+    data, prompt_file : str or PathLike
+        Input JSONL and assignment prompt paths.
+    out_file, topic_file : str or PathLike
+        Assignment output and existing topic hierarchy paths.
+    verbose : bool
+        Print per-document responses.
+    max_tokens, temperature, top_p : int, float, float
+        Language model sampling settings.
+    context_len : int or None, optional
+        Input token budget; inferred when omitted.
+    embedding_model : str, PathLike or SentenceTransformer, optional
+        Encoder for ranking topics when pruning is necessary. Defaults to
+        all-MiniLM-L6-v2.
     """
     api_client = APIClient(api=api, model=model)
 
@@ -251,6 +262,7 @@ def assign_topics(
             top_p,
             max_tokens,
             verbose,
+            embedding_model=embedding_model,
         )
     else:
         responses, prompted_docs = assignment(
@@ -263,6 +275,7 @@ def assign_topics(
             top_p,
             max_tokens,
             verbose,
+            embedding_model=embedding_model,
         )
 
     # Writing results ----
@@ -329,6 +342,10 @@ if __name__ == "__main__":
         help="Model context length in tokens (auto-detected if omitted)",
     )
 
+    parser.add_argument(
+        "--embedding_model", default=DEFAULT_EMBEDDING_MODEL,
+        help="Embedding model name or local path used for topic pruning",
+    )
     args = parser.parse_args()
     assign_topics(
         args.api,
@@ -342,4 +359,5 @@ if __name__ == "__main__":
         args.temperature,
         args.top_p,
         args.context_len,
+        embedding_model=args.embedding_model,
     )

@@ -6,12 +6,20 @@ import traceback
 import argparse
 from topicgpt_python.utils import *
 from anytree import RenderTree
-from sentence_transformers import SentenceTransformer, util
+from sentence_transformers import util
+from topicgpt_python.embeddings import DEFAULT_EMBEDDING_MODEL, get_embedding_model
 
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 
-def topic_pairs(topic_sent, all_pairs, threshold=0.5, num_pair=2):
+def topic_pairs(
+    topic_sent,
+    all_pairs,
+    threshold=0.5,
+    num_pair=2,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
+):
     """
     Return the most similar topic pairs and the pairs that have been prompted so far.
 
@@ -20,14 +28,15 @@ def topic_pairs(topic_sent, all_pairs, threshold=0.5, num_pair=2):
     - all_pairs (list): List of all pairs prompted so far.
     - threshold (float): The threshold for cosine similarity.
     - num_pair (int): The number of pairs to return.
+    - embedding_model: Model name, local path, or encoder.
 
     Returns:
     - list: List of selected topic pairs.
     - list: List of all pairs prompted so far.
     """
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = SentenceTransformer("all-MiniLM-L6-v2", device=device)
-    embeddings = model.encode(topic_sent, convert_to_tensor=True)
+    encoder = get_embedding_model(embedding_model, device=device)
+    embeddings = encoder.encode(topic_sent, convert_to_tensor=True)
     cosine_scores = util.cos_sim(embeddings, embeddings).cpu()
 
     pairs = [
@@ -62,6 +71,10 @@ def merge_topics(
     max_tokens,
     top_p,
     verbose,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
+    similarity_threshold=0.5,
+    num_pairs=2,
 ):
     """
     Merge similar topics based on a given refinement prompt and API client settings.
@@ -83,7 +96,11 @@ def merge_topics(
     """
     topic_sent = topics_root.to_topic_list(desc=True, count=False)
     new_pairs, all_pairs = topic_pairs(
-        topic_sent, all_pairs=[], threshold=0.5, num_pair=2
+        topic_sent,
+        all_pairs=[],
+        threshold=similarity_threshold,
+        num_pair=num_pairs,
+        embedding_model=embedding_model,
     )
     if len(new_pairs) <= 1 and verbose:
         print("No topic pairs to be merged.")
@@ -136,7 +153,11 @@ def merge_topics(
 
         topic_sent = topics_root.to_topic_list(desc=True, count=False)
         new_pairs, all_pairs = topic_pairs(
-            topic_sent, all_pairs, threshold=0.5, num_pair=2
+            topic_sent,
+            all_pairs,
+            threshold=similarity_threshold,
+            num_pair=num_pairs,
+            embedding_model=embedding_model,
         )
     return responses, topics_root, orig_new
 
@@ -245,27 +266,38 @@ def refine_topics(
     max_tokens=1000,
     temperature=0.0,
     top_p=1.0,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
+    similarity_threshold=0.5,
+    min_topic_frequency=0.01,
+    num_pairs=2,
 ):
-    """
-    Main function to refine topics by merging and updating based on API response.
+    """Merge near-duplicate topics and optionally remove infrequent topics.
 
-    Parameters:
-    - api (str): API to use ('openai', 'vertex', 'vllm', 'gemini', 'azure').
-    - model (str): Model to use.
-    - prompt_file (str): Path to the prompt file.
-    - generation_file (str): Path to the generation JSON file.
-    - topic_file (str): Path to the topic file.
-    - out_file (str): Path to save the refined topic file.
-    - updated_file (str): Path to save the updated generation JSON file.
-    - verbose (bool): If True, prints each replacement made.
-    - remove (bool): If True, removes low-frequency topics.
-    - mapping_file (str): Path to save the mapping as a JSON file.
-    - max_tokens (int): Maximum number of tokens to generate (default: 1000)
-    - temperature (float): Sampling temperature (default: 0.0)
-    - top_p (float): Top-p sampling threshold (default: 1.0)
-
-    Returns:
-    - None
+    Parameters
+    ----------
+    api, model : str
+        Backend and language model identifiers.
+    prompt_file, generation_file, topic_file : str or PathLike
+        Refinement prompt, discovery JSONL, and generated topic hierarchy.
+    out_file, updated_file, mapping_file : str or PathLike
+        Refined hierarchy, revised discovery JSONL, and topic mapping paths.
+    verbose : bool
+        Print refinement details.
+    remove : bool
+        Whether to remove infrequent topics after merging.
+    max_tokens, temperature, top_p : int, float, float
+        Language model sampling settings.
+    embedding_model : str, PathLike or SentenceTransformer, optional
+        Encoder for ranking similar topic pairs. Defaults to all-MiniLM-L6-v2.
+    similarity_threshold : float, optional
+        Only pairs with cosine similarity strictly above this threshold are
+        considered for merging (default 0.5).
+    min_topic_frequency : float, optional
+        With remove=True, remove top-level topics whose counts are below
+        this fraction of total top-level topic counts (default 0.01).
+    num_pairs : int, optional
+        Maximum number of candidate pairs per refinement request (default 2).
     """
     api_client = APIClient(api=api, model=model)
     topics_root = TopicTree().from_topic_list(topic_file, from_file=True)
@@ -294,13 +326,18 @@ def refine_topics(
         max_tokens,
         top_p,
         verbose,
+        embedding_model=embedding_model,
+        similarity_threshold=similarity_threshold,
+        num_pairs=num_pairs,
     )
 
     if mapping_org != mapping and verbose:
         print("Mapping updated:", mapping)
 
     if remove:
-        updated_topics_root = remove_topics(updated_topics_root, verbose)
+        updated_topics_root = remove_topics(
+            updated_topics_root, verbose, threshold=min_topic_frequency
+        )
 
     update_generation_file(
         generation_file, updated_file, mapping, verbose, mapping_file
@@ -340,6 +377,13 @@ if __name__ == "__main__":
         "--top_p", type=float, default=1.0, help="Top-p sampling threshold"
     )
 
+    parser.add_argument(
+        "--embedding_model", default=DEFAULT_EMBEDDING_MODEL,
+        help="Embedding model name or local path for topic similarity",
+    )
+    parser.add_argument("--similarity_threshold", type=float, default=0.5)
+    parser.add_argument("--min_topic_frequency", type=float, default=0.01)
+    parser.add_argument("--num_pairs", type=int, default=2)
     args = parser.parse_args()
     refine_topics(
         args.api,
@@ -355,4 +399,8 @@ if __name__ == "__main__":
         args.max_tokens,
         args.temperature,
         args.top_p,
+        embedding_model=args.embedding_model,
+        similarity_threshold=args.similarity_threshold,
+        min_topic_frequency=args.min_topic_frequency,
+        num_pairs=args.num_pairs,
     )

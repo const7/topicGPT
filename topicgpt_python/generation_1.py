@@ -3,14 +3,14 @@ from topicgpt_python.utils import *
 from tqdm import tqdm
 import regex
 import traceback
-from sentence_transformers import SentenceTransformer, util
+from sentence_transformers import util
+from topicgpt_python.embeddings import DEFAULT_EMBEDDING_MODEL, get_embedding_model
 import argparse
 import os
 from anytree import Node, RenderTree
 
 # Set environment variables
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
-sbert = SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def prompt_formatting(
@@ -22,12 +22,14 @@ def prompt_formatting(
     context_len,
     verbose,
     max_top_len=500,  # Maximum length of topics
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
     """
     Format prompt to include document and seed topics.
     Handle cases where prompt is too long.
     """
-    # Load sentence transformer and calculate topic embeddings
+    # Format existing topic names
     topic_str = "\n".join(
         [topic.split(":")[0].strip() for topic in topics_list]
     )  # Get rid of description in the actual prompt
@@ -49,9 +51,10 @@ def prompt_formatting(
             if verbose:
                 print(f"Too many topics ({topic_len} tokens). Pruning...")
             cos_sim = {}
-            doc_emb = sbert.encode(doc, convert_to_tensor=True)
+            encoder = get_embedding_model(embedding_model)
+            doc_emb = encoder.encode(doc, convert_to_tensor=True)
             for top in topics_list:
-                top_emb = sbert.encode(top, convert_to_tensor=True)
+                top_emb = encoder.encode(top, convert_to_tensor=True)
                 cos_sim[top] = util.cos_sim(top_emb, doc_emb)
             sim_topics = sorted(cos_sim, key=cos_sim.get, reverse=True)
 
@@ -85,6 +88,8 @@ def generate_topics(
     top_p,
     verbose,
     early_stop=100,  # Modify this parameter to control early stopping
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
     """
     Generate topics from documents using LLMs.
@@ -102,6 +107,7 @@ def generate_topics(
             topics_list,
             context_len,
             verbose,
+            embedding_model=embedding_model,
         )
 
         try:
@@ -162,25 +168,37 @@ def generate_topic_lvl1(
     top_p=1.0,
     early_stop=1000,
     context_len=None,
+    *,
+    embedding_model=DEFAULT_EMBEDDING_MODEL,
 ):
-    """
-    Generate high-level topics
+    """Generate high-level topics from a collection of documents.
 
-    Parameters:
-    - api (str): API to use ('openai', 'vertex', 'vllm', 'azure', 'gemini')
-    - model (str): Model to use
-    - data (str): Data file
-    - prompt_file (str): File to read prompts from
-    - seed_file (str): Markdown file to read seed topics from
-    - out_file (str): File to write results to
-    - topic_file (str): File to write topics to
-    - verbose (bool): Whether to print out results
-    - max_tokens (int): Maximum number of tokens to generate (default: 1000)
-    - temperature (float): Sampling temperature (default: 0.0)
-    - top_p (float): Top-p sampling threshold (default: 1.0)
+    Parameters
+    ----------
+    api, model : str
+        Backend and language model identifiers.
+    data, prompt_file : str or PathLike
+        Input JSONL and generation prompt paths.
+    seed_file : str, PathLike or None
+        Seed topic file, or None for open discovery.
+    out_file, topic_file : str or PathLike
+        Output JSONL and topic hierarchy paths.
+    verbose : bool
+        Print per-document progress and responses.
+    max_tokens, temperature, top_p : int, float, float
+        Language model sampling settings.
+    early_stop : int, optional
+        Stop after this many repeated topic discoveries without a new topic.
+    context_len : int or None, optional
+        Input token budget; inferred when omitted.
+    embedding_model : str, PathLike or SentenceTransformer, optional
+        Encoder for ranking topics when pruning is necessary. The default
+        is all-MiniLM-L6-v2; weights are loaded only when used.
 
-    Returns:
-    - topics_root (TopicTree): Root node of the topic tree
+    Returns
+    -------
+    TopicTree
+        Generated topic hierarchy.
     """
     api_client = APIClient(api=api, model=model)
 
@@ -225,7 +243,8 @@ def generate_topic_lvl1(
         max_tokens,
         top_p,
         verbose,
-        early_stop=early_stop
+        early_stop=early_stop,
+        embedding_model=embedding_model,
     )
 
     # Save generated topics
@@ -305,6 +324,10 @@ if __name__ == "__main__":
         "--context_len", type=int, default=None,
         help="Model context length in tokens (auto-detected if omitted)",
     )
+    parser.add_argument(
+        "--embedding_model", default=DEFAULT_EMBEDDING_MODEL,
+        help="Embedding model name or local path used for topic pruning",
+    )
     args = parser.parse_args()
     generate_topic_lvl1(
         args.api,
@@ -320,4 +343,5 @@ if __name__ == "__main__":
         args.top_p,
         args.early_stop,
         args.context_len,
+        embedding_model=args.embedding_model,
     )
