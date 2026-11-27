@@ -6,6 +6,7 @@ import traceback
 from sentence_transformers import util
 from topicgpt_python.embeddings import DEFAULT_EMBEDDING_MODEL, get_embedding_model
 import argparse
+import json
 import os
 from anytree import Node, RenderTree
 
@@ -170,6 +171,7 @@ def generate_topic_lvl1(
     context_len=None,
     *,
     embedding_model=DEFAULT_EMBEDDING_MODEL,
+    request_kwargs=None,
 ):
     """Generate high-level topics from a collection of documents.
 
@@ -194,13 +196,16 @@ def generate_topic_lvl1(
     embedding_model : str, PathLike or SentenceTransformer, optional
         Encoder for ranking topics when pruning is necessary. The default
         is all-MiniLM-L6-v2; weights are loaded only when used.
+    request_kwargs : dict or None, optional
+        Extra Chat Completions options for OpenAI-compatible backends,
+        such as reasoning_effort or provider-specific extra_body.
 
     Returns
     -------
     TopicTree
         Generated topic hierarchy.
     """
-    api_client = APIClient(api=api, model=model)
+    api_client = APIClient(api=api, model=model, request_kwargs=request_kwargs)
 
     if verbose:
         print("-------------------")
@@ -328,6 +333,10 @@ if __name__ == "__main__":
         "--embedding_model", default=DEFAULT_EMBEDDING_MODEL,
         help="Embedding model name or local path used for topic pruning",
     )
+    parser.add_argument(
+        "--request_kwargs", type=json.loads, default=None,
+        help="Additional OpenAI-compatible chat request parameters as JSON",
+    )
     args = parser.parse_args()
     generate_topic_lvl1(
         args.api,
@@ -344,4 +353,5 @@ if __name__ == "__main__":
         args.early_stop,
         args.context_len,
         embedding_model=args.embedding_model,
+        request_kwargs=args.request_kwargs,
     )

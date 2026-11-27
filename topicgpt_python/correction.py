@@ -1,5 +1,6 @@
 import pandas as pd
 import argparse
+import json
 import traceback
 from tqdm import tqdm
 from sentence_transformers import util
@@ -203,6 +204,7 @@ def correct_topics(
     context_len=None,
     *,
     embedding_model=DEFAULT_EMBEDDING_MODEL,
+    request_kwargs=None,
 ):
     """Correct assignments that contain invalid or hallucinated topics.
 
@@ -223,8 +225,11 @@ def correct_topics(
     embedding_model : str, PathLike or SentenceTransformer, optional
         Encoder for ranking topics when pruning is necessary. Defaults to
         all-MiniLM-L6-v2.
+    request_kwargs : dict or None, optional
+        Extra Chat Completions options for OpenAI-compatible backends,
+        such as reasoning_effort or provider-specific extra_body.
     """
-    api_client = APIClient(api=api, model=model)
+    api_client = APIClient(api=api, model=model, request_kwargs=request_kwargs)
     if context_len is None:
         context = (
             128000
@@ -344,6 +349,10 @@ if __name__ == "__main__":
         "--embedding_model", default=DEFAULT_EMBEDDING_MODEL,
         help="Embedding model name or local path used for topic pruning",
     )
+    parser.add_argument(
+        "--request_kwargs", type=json.loads, default=None,
+        help="Additional OpenAI-compatible chat request parameters as JSON",
+    )
     args = parser.parse_args()
 
     correct_topics(
@@ -359,4 +368,5 @@ if __name__ == "__main__":
         args.top_p,
         args.context_len,
         embedding_model=args.embedding_model,
+        request_kwargs=args.request_kwargs,
     )

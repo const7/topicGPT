@@ -100,6 +100,13 @@ Check out `demo.ipynb` for a complete pipeline and more detailed instructions. W
 
 ### Configurable embeddings and topic thresholds (fork)
 
+Install from this fork rather than the upstream PyPI release to use
+the additional configuration options:
+
+```bash
+uv pip install "topicgpt-python @ git+https://github.com/const7/topicGPT.git@codex/configurable-topicgpt"
+```
+
 The original default encoder, `all-MiniLM-L6-v2`, remains unchanged. Pass
 `embedding_model` to `generate_topic_lvl1`, `refine_topics`, `assign_topics`,
 or `correct_topics` to use another Sentence Transformers model, a local model
@@ -140,6 +147,42 @@ refine_topics(
 These settings may also be passed using the command modules' corresponding
 `--embedding_model`, `--similarity_threshold`, `--num_pairs`, and
 `--min_topic_frequency` flags.
+
+### Custom compatible-API request parameters (fork)
+
+All five pipeline functions accept optional `request_kwargs` for the
+`openai`, `azure`, and `ollama` Chat Completions backends. These options are
+forwarded to the SDK without changing the default request when omitted.
+Explicit keys override the default request fields; use the existing
+`max_tokens`, `temperature`, and `top_p` arguments for ordinary sampling
+settings so that context budgeting remains consistent. Other backends do not
+accept this option.
+
+For an OpenAI-compatible Qwen endpoint that supports disabling thinking:
+
+```python
+from topicgpt_python import generate_topic_lvl1
+
+generate_topic_lvl1(
+    api="openai",
+    model="your-model-id",
+    data="data/input/sample.jsonl",
+    prompt_file="prompt/generation_1.txt",
+    seed_file=None,
+    out_file="data/output/discovery.jsonl",
+    topic_file="data/output/topics.md",
+    verbose=False,
+    embedding_model="/path/to/bge-m3",
+    request_kwargs={
+        "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}
+    },
+)
+```
+
+For providers that support an explicit reasoning budget, another example is
+`request_kwargs={"reasoning_effort": "low"}`. Supported fields depend on the
+endpoint and model. The command modules accept the same options using
+`--request_kwargs` with a JSON object.
 
 ## 📜 Citation
 ```

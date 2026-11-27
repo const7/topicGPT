@@ -4,6 +4,7 @@ import os
 import regex
 import traceback
 import argparse
+import json
 from topicgpt_python.utils import *
 from anytree import RenderTree
 from sentence_transformers import util
@@ -271,6 +272,7 @@ def refine_topics(
     similarity_threshold=0.5,
     min_topic_frequency=0.01,
     num_pairs=2,
+    request_kwargs=None,
 ):
     """Merge near-duplicate topics and optionally remove infrequent topics.
 
@@ -298,8 +300,11 @@ def refine_topics(
         this fraction of total top-level topic counts (default 0.01).
     num_pairs : int, optional
         Maximum number of candidate pairs per refinement request (default 2).
+    request_kwargs : dict or None, optional
+        Extra Chat Completions options for OpenAI-compatible backends,
+        such as reasoning_effort or provider-specific extra_body.
     """
-    api_client = APIClient(api=api, model=model)
+    api_client = APIClient(api=api, model=model, request_kwargs=request_kwargs)
     topics_root = TopicTree().from_topic_list(topic_file, from_file=True)
     if verbose:
         print("-------------------")
@@ -384,6 +389,10 @@ if __name__ == "__main__":
     parser.add_argument("--similarity_threshold", type=float, default=0.5)
     parser.add_argument("--min_topic_frequency", type=float, default=0.01)
     parser.add_argument("--num_pairs", type=int, default=2)
+    parser.add_argument(
+        "--request_kwargs", type=json.loads, default=None,
+        help="Additional OpenAI-compatible chat request parameters as JSON",
+    )
     args = parser.parse_args()
     refine_topics(
         args.api,
@@ -403,4 +412,5 @@ if __name__ == "__main__":
         similarity_threshold=args.similarity_threshold,
         min_topic_frequency=args.min_topic_frequency,
         num_pairs=args.num_pairs,
+        request_kwargs=args.request_kwargs,
     )

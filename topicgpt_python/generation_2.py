@@ -1,5 +1,6 @@
 import pandas as pd
 import argparse
+import json
 from tqdm import tqdm
 from topicgpt_python.utils import *
 
@@ -270,6 +271,7 @@ def generate_topic_lvl2(
     max_topic_num=None,
     *,
     min_topic_frequency=0.01,
+    request_kwargs=None,
 ):
     """Generate subtopics for each eligible parent topic.
 
@@ -292,13 +294,16 @@ def generate_topic_lvl2(
     min_topic_frequency : float, optional
         A leaf is eligible when its generation count exceeds this fraction
         of the retained discovery documents (default 0.01).
+    request_kwargs : dict or None, optional
+        Extra Chat Completions options for OpenAI-compatible backends,
+        such as reasoning_effort or provider-specific extra_body.
 
     Returns
     -------
     TopicTree
         Updated topic hierarchy.
     """
-    api_client = APIClient(api=api, model=model)
+    api_client = APIClient(api=api, model=model, request_kwargs=request_kwargs)
     if context_len is None:
         context_len = (
             128000
@@ -404,6 +409,10 @@ if __name__ == "__main__":
         help="Cap on number of parent topics expanded into subtopics (None = no cap)",
     )
     parser.add_argument("--min_topic_frequency", type=float, default=0.01)
+    parser.add_argument(
+        "--request_kwargs", type=json.loads, default=None,
+        help="Additional OpenAI-compatible chat request parameters as JSON",
+    )
     args = parser.parse_args()
 
     generate_topic_lvl2(
@@ -421,4 +430,5 @@ if __name__ == "__main__":
         args.context_len,
         args.max_topic_num,
         min_topic_frequency=args.min_topic_frequency,
+        request_kwargs=args.request_kwargs,
     )

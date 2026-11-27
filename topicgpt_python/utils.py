@@ -26,24 +26,28 @@ import numpy as np
 
 
 class APIClient:
+    """Client for TopicGPT's language model backends.
+
+    Parameters
+    ----------
+    api, model : str
+        Backend and model identifiers.
+    host : str or None, optional
+        Retained for compatibility with the original signature.
+    request_kwargs : dict or None, optional
+        Additional Chat Completions parameters for the openai, azure, and
+        ollama backends. Explicit values override request defaults.
     """
-    Prompting for OpenAI, VertexAI, and vLLM.
 
-    Parameters:
-    - api: API type (e.g., 'openai', 'vertex', 'vllm')
-    - model: Model name
-
-    Methods:
-    - estimate_token_count: Estimate token count for a prompt
-    - truncating: Truncate document to max tokens
-    - iterative_prompt: Prompt API one by one with retries
-    - batch_prompt: Batch prompting for vLLM API
-    """
-
-    def __init__(self, api, model, host=None):
+    def __init__(self, api, model, host=None, *, request_kwargs=None):
         self.api = api
         self.model = model
         self.client = None
+        self.request_kwargs = dict(request_kwargs or {})
+        if self.request_kwargs and api not in {"openai", "azure", "ollama"}:
+            raise ValueError(
+                "request_kwargs are supported only for OpenAI-compatible chat backends."
+            )
 
         # Setting API key ----
         if api == "openai":
@@ -174,7 +178,8 @@ class APIClient:
                     completion_params[
                         "max_completion_tokens" if self.api == "openai" else "max_tokens"
                     ] = max_tokens
-                    
+                    completion_params.update(self.request_kwargs)
+
                     completion = self.client.chat.completions.create(
                         **completion_params
                     )
