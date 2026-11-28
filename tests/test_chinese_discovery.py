@@ -39,6 +39,18 @@ def test_refinement_preserves_chinese_definitions_and_label_boundaries(tmp_path,
     )
 
 
+def test_refinement_does_not_double_count_repeated_sources():
+    original = ["[1] 感觉 (Count: 4): 躯体体验", "[1] 倾斜感 (Count: 1): 自身倾斜体验"]
+    tree = TopicTree.from_topic_list(original)
+    client = SimpleNamespace(iterative_prompt=lambda *args: "[1] 感觉: 躯体体验 ([1] 感觉, [1] 感觉)")
+    encoder = SimpleNamespace(encode=lambda texts, **kwargs: torch.ones((len(texts), 2)))
+    _, refined, mapping = refinement.merge_topics(
+        tree, {}, "{Topics}", client, 0, 1000, 1, False, embedding_model=encoder,
+    )
+    assert refined.to_topic_list() == original
+    assert not mapping
+
+
 def test_level_two_reads_parent_definition_and_chinese_punctuation(tmp_path, monkeypatch):
     topics = tmp_path / "topics.md"
     topics.write_text("[1] 身体反应 (Count: 2): 明确的身体体验\n")

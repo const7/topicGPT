@@ -115,6 +115,7 @@ def merge_topics(
 
     while len(new_pairs) > 1:
         refiner_prompt = refinement_prompt.format(Topics="\n".join(new_pairs))
+        candidates = {topic.split(":", 1)[0] for topic in new_pairs}
         if verbose:
             print(f"Prompting model to merge topics:\n{refiner_prompt}")
 
@@ -146,6 +147,20 @@ def merge_topics(
                     original_topics = [
                         (orig_topics[i], orig_lvl[i]) for i in range(len(orig_topics))
                     ]
+                    # Reject invalid merge decisions
+                    sources = {f"[{level}] {label}" for label, level in original_topics}
+                    live_topics = set(topics_root.to_topic_list(desc=False, count=False))
+                    target = f"[{lvl}] {name}"
+                    if (
+                        len(sources) < 2
+                        or len(sources) != len(original_topics)
+                        or not sources <= candidates & live_topics
+                        or any(level != lvl for _, level in original_topics)
+                        or (target in live_topics and target not in sources)
+                    ):
+                        if verbose:
+                            print(f"Skipped invalid merge sources: {merge}")
+                        continue
                     topics_root = topics_root.update_tree(original_topics, name, desc)
                     for orig in original_topics:
                         orig_new[orig[0]] = name
